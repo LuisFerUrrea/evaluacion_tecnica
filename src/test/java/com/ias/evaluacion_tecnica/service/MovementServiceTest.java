@@ -39,8 +39,13 @@ class MovementServiceTest {
     private AccountRepository accountRepository;
     @Mock
     private MovementRepository movementRepository;
-    @InjectMocks
     private MovementService movementService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() {
+        movementService = new MovementService(accountRepository, movementRepository,
+                new QueryConcurrencyLimiter(2, 100));
+    }
 
     private void givenOwnedAccount() {
         Account account = new Account(ACCOUNT, CLIENT_ID, "AHORROS", AccountStatus.ACTIVA,

@@ -34,5 +34,22 @@ dependencies {
 }
 
 tasks.named('test') {
-	useJUnitPlatform()
+	useJUnitPlatform {
+		excludeTags 'performance'
+	}
+}
+
+tasks.register('performanceTest', Test) {
+	description = 'Prueba de carga ligera de GET movimientos'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		includeTags 'performance'
+	}
+	systemProperties System.getProperties().findAll { it.key.toString().startsWith('perf.') }
+	testLogging {
+		showStandardStreams = true
+	}
+	outputs.upToDateWhen { false }
 }

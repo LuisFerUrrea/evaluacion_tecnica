@@ -1,6 +1,7 @@
 package com.ias.evaluacion_tecnica.exception;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -42,6 +43,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail detail = problem(HttpStatus.UNPROCESSABLE_CONTENT, "Regla de negocio incumplida", ex.getMessage());
         detail.setProperty("codigo", ex.getCode().name());
         return detail;
+    }
+
+    @ExceptionHandler(QueryCapacityExceededException.class)
+    public ProblemDetail handleQueryCapacity(QueryCapacityExceededException ex) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "Servicio temporalmente saturado", ex.getMessage());
+    }
+
+    @ExceptionHandler(QueryTimeoutException.class)
+    public ProblemDetail handleQueryTimeout(QueryTimeoutException ex) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "Consulta cancelada por tiempo",
+                "La consulta excedio el tiempo maximo; reduzca el rango o el limite");
     }
 
     private ProblemDetail problem(HttpStatus status, String title, String message) {

@@ -32,10 +32,13 @@ public class MovementService {
 
     private final AccountRepository accountRepository;
     private final MovementRepository movementRepository;
+    private final QueryConcurrencyLimiter queryLimiter;
 
-    public MovementService(AccountRepository accountRepository, MovementRepository movementRepository) {
+    public MovementService(AccountRepository accountRepository, MovementRepository movementRepository,
+                           QueryConcurrencyLimiter queryLimiter) {
         this.accountRepository = accountRepository;
         this.movementRepository = movementRepository;
+        this.queryLimiter = queryLimiter;
     }
 
     @Transactional(readOnly = true)
@@ -50,9 +53,9 @@ public class MovementService {
         int pageSize = resolveLimit(limit);
         Limit fetchLimit = Limit.of(pageSize + 1);
 
-        List<Movement> movements = cursor == null || cursor.isBlank()
+        List<Movement> movements = queryLimiter.execute(() -> cursor == null || cursor.isBlank()
                 ? movementRepository.findFirstPage(accountNumber, fromInstant, toInstant, fetchLimit)
-                : findNextPage(accountNumber, fromInstant, toInstant, cursor, fetchLimit);
+                : findNextPage(accountNumber, fromInstant, toInstant, cursor, fetchLimit));
 
         boolean hasMore = movements.size() > pageSize;
         List<Movement> page = hasMore ? movements.subList(0, pageSize) : movements;

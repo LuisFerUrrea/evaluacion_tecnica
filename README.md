@@ -1,4 +1,4 @@
-# evaluacion_tecnica - Transferencias interbancarias (Parte 1)
+# evaluacion_tecnica - Transferencias interbancarias (Partes 1, 2 y 3)
 
 Servicio REST que registra transferencias interbancarias. Debita el valor y el GMF de la cuenta origen, aplica idempotencia y permite consultar movimientos con paginación por cursor.
 
@@ -179,6 +179,63 @@ Otros parámetros (`interbank.dispatcher.*` e `interbank.stub.*`) están en `app
 - `HttpInterbankPaymentClientContractTest`: levanta un servidor HTTP real local y valida la ruta, el método, los headers (`X-Api-Key`, `Content-Type` y `Accept`), los campos JSON, la interpretación de los estados (incluido 404 como NO_EXISTE) y el mapeo de 503, timeout, 4xx y respuestas inválidas.
 - `RetryBackoffTest`: backoff exponencial, enmascaramiento y formato de la referencia.
 
+## Parte 3: Incidente, riesgos, guía y rendimiento
+
+Documentos:
+- `INCIDENTE.md`: postmortem del 12 de noviembre (paginación profunda con OFFSET y pool agotado).
+- `RIESGOS.md`: matriz de riesgos con mitigación y riesgo residual.
+- `GUIA-EXTENSION.md`: cómo agregar `GET /v1/cuentas/{numero}/saldo-disponible` (solo documentado, no implementado).
+
+### Prevención en código
+
+| Medida | Dónde |
+|---|---|
+| Paginación keyset `(timestamp, id)`, sin OFFSET ni COUNT | `MovementRepository`, `MovementService` |
+| Índice `(account_number, timestamp DESC, id DESC)` | `Movement` |
+| `limite` máximo 100 | `MovementService` |
+| Timeout de consulta 2 s (cancela la sentencia en BD) → 503 | `MovementRepository`, `GlobalExceptionHandler` |
+| Timeout transaccional 10 s, pool 20, `connection-timeout` 3 s, detección de fugas | `application.properties` |
+| Bulkhead: máx. 8 consultas de movimientos simultáneas por réplica; sin cupo en 500 ms → 503 | `QueryConcurrencyLimiter` |
+
+No se agregaron endpoints públicos.
+
+### Prueba de carga de `GET /v1/cuentas/{numero}/movimientos`
+
+`MovementsLoadTest` (etiqueta `performance`, excluida de `gradlew.bat test`):
+- Levanta la aplicación en un puerto aleatorio con una base H2 **aislada** (`perfdb`); `data.sql` no se modifica.
+- Inserta una cuenta sintética `9990000001` (`PERF-0001`) con **90.000 movimientos** en un día (tope del rango 40.000–90.000), varios por segundo para ejercitar el desempate por `id`.
+- Recorre 50 páginas para obtener cursores reales y reparte las solicitudes entre ellos (incluye páginas profundas).
+- 200 solicitudes de calentamiento y luego mide **2.000 solicitudes** HTTP reales con **concurrencia 8** y `limite=100`.
+- Escribe el resultado en `build/perf-results.txt` y falla si hay errores o si p95 > 300 ms.
+
+Comandos:
+
+```cmd
+gradlew.bat performanceTest
+gradlew.bat performanceTest -Dperf.movements=40000 -Dperf.requests=1000 -Dperf.concurrency=4
+```
+
+**Resultados reales** (equipo de desarrollo Windows, H2 en memoria, todo en el mismo proceso):
+
+| Ejecución | Índice | Movimientos | Solicitudes | Concurrencia | p50 | p95 | p99 | Máx. | RPS | Errores |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | `(account, timestamp, id)` ASC | 90.000 | 2.000 | 8 | 184,1 ms | 372,8 ms | 593,7 ms | 990,3 ms | 38,2 | 0 |
+| 2 | `(account, timestamp DESC, id DESC)` | 90.000 | 2.000 | 8 | 154,9 ms | 309,2 ms | 417,1 ms | 810,8 ms | 46,2 | 0 |
+| 3 | DESC (repetición, con `EXPLAIN`) | 90.000 | 2.000 | 8 | 161,7 ms | 333,9 ms | 518,7 ms | 882,7 ms | 43,1 | 0 |
+
+**Conclusión: el objetivo p95 ≤ 300 ms NO se cumplió** en este entorno (el mejor p95 fue 309,2 ms) y `performanceTest` termina en FAILED por esa aserción. Hubo 0 errores en todas las ejecuciones.
+
+Lo que se verificó:
+- El `EXPLAIN` confirma que H2 usa `IDX_MOVEMENTS_ACCOUNT_TIMESTAMP_ID` con `FETCH FIRST 101 ROWS ONLY`; no hay recorrido de tabla ni OFFSET.
+- Cambiar el índice al orden descendente de la consulta mejoró p95 de 372,8 a 309,2–333,9 ms.
+
+Limitaciones (no se midieron por separado, son hipótesis para investigar):
+- El generador de carga, Tomcat y H2 comparten la misma JVM y CPU del portátil, así que la latencia incluye la contención del propio cliente.
+- H2 en memoria no representa el motor productivo.
+- Cada solicitud también valida la propiedad de la cuenta y serializa 100 movimientos a JSON.
+
+Siguiente paso recomendado: repetir la prueba contra la base de datos productiva (o equivalente) con el generador en otra máquina, y perfilar una solicitud para separar el tiempo de BD, de serialización y de cola.
+
 ## Alcance
 
-No se agregaron endpoints públicos nuevos. La integración se ejecuta en segundo plano.
+No se agregaron endpoints públicos nuevos en las Partes 2 y 3. La integración con la Red se ejecuta en segundo plano.

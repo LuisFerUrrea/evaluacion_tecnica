@@ -15,7 +15,7 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "movements", indexes = {
-        @Index(name = "idx_movements_account_timestamp_id", columnList = "account_number, timestamp, id")
+        @Index(name = "idx_movements_account_timestamp_id", columnList = "account_number, timestamp DESC, id DESC")
 })
 @Getter
 @Setter
