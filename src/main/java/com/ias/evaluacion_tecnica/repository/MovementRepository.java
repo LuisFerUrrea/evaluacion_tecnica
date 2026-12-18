@@ -37,4 +37,3 @@ public interface MovementRepository extends JpaRepository<Movement, String> {
                                 @Param("cursorId") String cursorId,
                                 Limit limit);
 }
-

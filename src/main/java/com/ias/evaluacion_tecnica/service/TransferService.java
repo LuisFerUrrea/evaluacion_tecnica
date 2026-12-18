@@ -161,8 +161,13 @@ public class TransferService {
         transfer.setIdempotencyKey(idempotencyKey);
         transfer.setRequestFingerprint(fingerprint);
         transfer.setExternalReference("TRF-" + transfer.getId().substring(0, 8).toUpperCase());
+        transfer.setNetworkReference(networkReference());
         transfer.setCreatedAt(LocalDateTime.now(BANK_ZONE));
         return transfer;
+    }
+
+    static String networkReference() {
+        return "T" + UUID.randomUUID().toString().replace("-", "").substring(0, 19).toUpperCase();
     }
 
     private void debit(Account account, Transfer transfer, BigDecimal total) {
@@ -180,4 +185,3 @@ public class TransferService {
         return "M-" + UUID.randomUUID();
     }
 }
-

@@ -9,4 +9,3 @@ public record MovementPageResponse(
         @JsonProperty("siguiente_cursor") String nextCursor
 ) {
 }
-

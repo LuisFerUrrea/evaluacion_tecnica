@@ -51,4 +51,3 @@ public class Account {
         return accountingBalance.subtract(clearingBalance).subtract(heldAmount);
     }
 }
-

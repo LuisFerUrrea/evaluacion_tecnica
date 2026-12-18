@@ -5,4 +5,3 @@ public class ForbiddenAccessException extends RuntimeException {
         super(message);
     }
 }
-

@@ -12,4 +12,3 @@ public class BusinessRuleException extends RuntimeException {
         this.code = code;
     }
 }
-

@@ -22,4 +22,3 @@ public record MovementResponse(
                 movement.getType(), movement.getConcept(), movement.getAmount(), movement.getReference());
     }
 }
-

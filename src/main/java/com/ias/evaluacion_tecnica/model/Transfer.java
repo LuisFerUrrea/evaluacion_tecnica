@@ -5,19 +5,27 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "transfers", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_transfers_client_idempotency", columnNames = {"client_id", "idempotency_key"})
-})
+@Table(name = "transfers",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_transfers_client_idempotency", columnNames = {"client_id", "idempotency_key"}),
+                @UniqueConstraint(name = "uk_transfers_network_reference", columnNames = {"network_reference"})
+        },
+        indexes = {
+                @Index(name = "idx_transfers_status_next_attempt", columnList = "status, next_attempt_at")
+        })
 @Getter
 @Setter
 @NoArgsConstructor
@@ -69,5 +77,32 @@ public class Transfer {
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
-}
 
+    @Column(name = "network_reference", length = 20)
+    private String networkReference;
+
+    @Column(name = "dispatch_attempts", nullable = false)
+    private int dispatchAttempts;
+
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
+    @Column(name = "first_sent_at")
+    private Instant firstSentAt;
+
+    @Column(name = "lease_until")
+    private Instant leaseUntil;
+
+    @Column(name = "requires_reconciliation", nullable = false)
+    private boolean requiresReconciliation;
+
+    @Column(name = "reversed", nullable = false)
+    private boolean reversed;
+
+    @Column(name = "last_network_status", length = 40)
+    private String lastNetworkStatus;
+
+    @Version
+    @Column(name = "version")
+    private Long version;
+}

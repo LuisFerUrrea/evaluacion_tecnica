@@ -134,4 +134,3 @@ class MovementServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 }
-

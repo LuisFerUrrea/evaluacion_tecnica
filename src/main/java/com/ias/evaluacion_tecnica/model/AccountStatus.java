@@ -6,4 +6,3 @@ public enum AccountStatus {
     INACTIVA,
     CANCELADA
 }
-

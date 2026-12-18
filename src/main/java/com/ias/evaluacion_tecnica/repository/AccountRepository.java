@@ -15,4 +15,3 @@ public interface AccountRepository extends JpaRepository<Account, String> {
     @Query("select a from Account a where a.accountNumber = :accountNumber")
     Optional<Account> findByIdForUpdate(@Param("accountNumber") String accountNumber);
 }
-

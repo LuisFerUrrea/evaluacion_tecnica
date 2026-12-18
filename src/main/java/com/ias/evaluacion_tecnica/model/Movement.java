@@ -45,4 +45,3 @@ public class Movement {
     @Column(name = "reference", length = 60)
     private String reference;
 }
-

@@ -5,4 +5,3 @@ public enum BusinessErrorCode {
     CUENTA_BLOQUEADA,
     VALOR_FUERA_DE_RANGO
 }
-

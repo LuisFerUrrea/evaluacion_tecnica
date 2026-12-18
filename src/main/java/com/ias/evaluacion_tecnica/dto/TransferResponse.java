@@ -23,4 +23,3 @@ public record TransferResponse(
                 transfer.getDestinationAccount(), transfer.getCreatedAt());
     }
 }
-

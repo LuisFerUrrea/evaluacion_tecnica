@@ -33,4 +33,3 @@ public class AccountController {
         return movementService.getMovements(clientId, accountNumber, from, to, cursor, limit);
     }
 }
-

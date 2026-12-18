@@ -120,7 +120,65 @@ gradlew.bat clean test
 - `MovementServiceTest`: primera página y página siguiente por keyset, zona horaria, límite máximo, cursor inválido, rango invertido, cliente no propietario y cuenta inexistente.
 - `EvaluacionTecnicaApplicationTests`: carga del contexto y de `data.sql`.
 
+## Parte 2: Integración con la Red Interbancaria
+
+### Componentes
+
+| Clase | Responsabilidad |
+|---|---|
+| `client.InterbankPaymentClient` | Contrato: `send` (POST /pagos) y `query` (GET /pagos/{referencia}) |
+| `client.HttpInterbankPaymentClient` | Cliente HTTP real con `X-Api-Key`, timeouts y mTLS opcional |
+| `client.InterbankPaymentStub` | Red simulada, configurable: ACCEPT, REJECT, IN_PROCESS, UNAVAILABLE (503), SLOW y TIMEOUT |
+| `service.TransferDispatchStateService` | Transiciones de estado en transacciones cortas: reclamar, aplicar, reversar, reintentar y conciliar |
+| `service.TransferDispatcher` | Orquesta las llamadas a la Red **fuera** de cualquier transacción |
+| `service.TransferDispatchScheduler` | Revisa periódicamente las transferencias pendientes (outbox) |
+
+### Flujo (outbox simplificado)
+
+1. `POST /v1/transferencias` hace el débito y guarda la transferencia en `REGISTRADA` con una `network_reference` única de 20 caracteres alfanuméricos. Todo ocurre en una sola transacción. **No se llama a la Red.**
+2. El scheduler toma las transferencias pendientes. Para cada una, una transacción corta la bloquea, incrementa los intentos, asigna un *lease* y la pasa a `EN_PROCESO`. Luego hace commit.
+3. Ya fuera de la transacción, se envía `POST /pagos` con la misma referencia de siempre.
+4. Según la respuesta, otra transacción corta aplica el resultado:
+   - `ACEPTADO`: pasa a `APLICADA`.
+   - `RECHAZADO`: pasa a `RECHAZADA` y genera dos movimientos CREDITO (`REVERSO TRANSFERENCIA RECHAZADA` y `REVERSO GMF 4X1000`). Una marca `reversed` evita un segundo reverso.
+   - `EN_PROCESO`: sigue pendiente y se consulta después con `GET /pagos/{ref}`.
+   - 503: se reintenta con backoff exponencial (`initial-backoff * 2^(n-1)`, con tope `max-backoff`).
+   - Timeout o respuesta ilegible: el resultado se considera desconocido. **Nunca se reenvía directamente**; el siguiente ciclo consulta primero `GET /pagos/{ref}`.
+   - `NO_EXISTE`: se reenvía con la misma referencia, pero solo dentro de la ventana de 24 h. Fuera de ella, la transferencia se marca para conciliación manual.
+5. Al llegar a `max-attempts`, o ante un 4xx, la transferencia se marca con `requires_reconciliation`. Deja de reintentarse y **nunca se reversa automáticamente**.
+6. Una transferencia `APLICADA` nunca se reversa. Si llega un rechazo tardío, solo se marca para conciliación.
+
+### Configuración
+
+| Variable de entorno | Uso |
+|---|---|
+| `INTERBANK_MODE` | `stub` (por defecto) o `http` |
+| `INTERBANK_BASE_URL` | URL base de la Red |
+| `INTERBANK_API_KEY` | Valor del header `X-Api-Key`. Es obligatoria en modo `http` y no se guarda en el repositorio |
+| `INTERBANK_SSL_BUNDLE` | Nombre del SSL bundle para mTLS (por ejemplo `interbank`) |
+| `INTERBANK_KEYSTORE_PATH` / `_PASSWORD` | Certificado de cliente PKCS12 (ver los comentarios en `application.properties`) |
+| `INTERBANK_TRUSTSTORE_PATH` / `_PASSWORD` | CA de la Red |
+
+Otros parámetros (`interbank.dispatcher.*` e `interbank.stub.*`) están en `application.properties`.
+
+### Seguridad
+
+- Los secretos solo llegan por variables de entorno.
+- Rotación de credenciales cada **90 días**:
+  1. Generar una nueva API key y un nuevo certificado de cliente.
+  2. Registrarlos en la Red mientras siguen vigentes los anteriores.
+  3. Actualizar las variables de entorno o el gestor de secretos y reiniciar.
+  4. Revocar las credenciales anteriores.
+  5. Registrar la fecha de la próxima rotación.
+- Los logs solo incluyen el id de la transferencia, la referencia y las cuentas enmascaradas (`******4321`), mediante `SensitiveDataMasker`. Los `toString` de los DTOs externos ocultan cuentas, documentos y valores.
+- Los errores de la Red se traducen a excepciones sin el cuerpo de la respuesta.
+
+### Pruebas de la Parte 2
+
+- `TransferDispatcherIntegrationTest` (Spring + H2 + stub): pago aceptado, rechazo con reverso del valor y del GMF, prevención de doble reverso, no reversar una transferencia APLICADA, timeout seguido de consulta sin reenvío, NO_EXISTE con reenvío usando la misma referencia, respuesta lenta, 503 con reintento, máximo de reintentos, EN_PROCESO, ventana de 24 h y prevención de doble envío concurrente.
+- `HttpInterbankPaymentClientContractTest`: levanta un servidor HTTP real local y valida la ruta, el método, los headers (`X-Api-Key`, `Content-Type` y `Accept`), los campos JSON, la interpretación de los estados (incluido 404 como NO_EXISTE) y el mapeo de 503, timeout, 4xx y respuestas inválidas.
+- `RetryBackoffTest`: backoff exponencial, enmascaramiento y formato de la referencia.
+
 ## Alcance
 
-Solo incluye la Parte 1. La integración con la Red Interbancaria no está implementada: las transferencias quedan en estado `REGISTRADA`.
-
+No se agregaron endpoints públicos nuevos. La integración se ejecuta en segundo plano.

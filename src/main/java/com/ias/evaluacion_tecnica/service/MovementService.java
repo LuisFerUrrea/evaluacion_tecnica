@@ -106,4 +106,3 @@ public class MovementService {
         return parts;
     }
 }
-

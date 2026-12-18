@@ -18,4 +18,3 @@ public record TransferRequest(
         @JsonProperty("valor") @NotNull @Positive BigDecimal amount
 ) {
 }
-
